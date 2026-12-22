@@ -73,7 +73,7 @@ CharacterSweep report.md presets.inc
 
 ## Build
 
-You need CMake 3.22 or later and a C++20 compiler (Visual Studio 2022 on Windows). JUCE 8.0.4 is downloaded during
+You need CMake 3.22 or later and a C++20 compiler (Visual Studio 2022 on Windows). JUCE 8.0.12 is downloaded during
 configure.
 
 ```
