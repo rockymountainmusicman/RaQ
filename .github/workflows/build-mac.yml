@@ -1,0 +1,50 @@
+name: Build Mac
+
+# One installer for Intel and Apple Silicon Macs. Kept apart from build.yml because GitHub is short of Mac machines: when none is
+# free this run waits or fails by itself. Use "Re-run jobs" later, or Actions > Build Mac > Run workflow to try another machine.
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: GitHub Mac machine
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-15, macos-latest]
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac
+    runs-on: ${{ inputs.machine || 'macos-15-intel' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Faces, state and mono checks (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a $(find build -name FaceShots -type f -perm -u+x | head -1) faces
+
+      - name: Mac installer
+        run: |
+          version=$(sed -nE 's/^project\(RaQ VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          bash installer/mac/make-pkg.sh build/RaQ_artefacts/Release RaQ "RaQ" "$version"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RaQ-Mac
+          path: dist/RaQ-Mac.pkg

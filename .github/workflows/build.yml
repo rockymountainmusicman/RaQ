@@ -1,16 +1,29 @@
 name: Build
 
-on: [push, pull_request, workflow_dispatch]
+# Windows and Linux. The Mac has its own workflow (build-mac.yml), so a shortage of GitHub's Mac machines cannot hold this up.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# a newer push to the same branch cancels the older run that is still going
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: ubuntu-24.04, name: Linux }
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Linux deps
         if: runner.os == 'Linux'
@@ -23,10 +36,11 @@ jobs:
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
+      # 4 at a time: without a number, make starts every compile at once and Linux runs out of memory
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
 
-      - name: Engine tests (all 12 units)
+      - name: Tests
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Faces, state and mono checks (Linux)
@@ -35,29 +49,26 @@ jobs:
           sudo apt-get install -y xvfb
           xvfb-run -a $(find build -name FaceShots -type f -perm -u+x | head -1) faces
 
-      - name: Collect the plugin
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp -r build/RaQ_artefacts/Release/VST3/RaQ.vst3 dist/
+      - name: Linux package
+        if: runner.os == 'Linux'
+        run: bash installer/linux/make-tar.sh build/RaQ_artefacts/Release RaQ
 
-      - name: Installer (Windows)
+      - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/RaQ_artefacts/Release/VST3 dist/VST3
           $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(RaQ VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyVersion=$version" "/DDist=$PWD\dist" installer\RaQ.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" installer\RaQ.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item installer/Output/RaQ-Setup.exe dist/
 
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
+      - uses: actions/upload-artifact@v6
         with:
-          name: RaQ-Setup
-          path: installer/Output/*.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RaQ-VST3-${{ matrix.os }}
-          path: dist
+          name: RaQ-${{ matrix.name }}
+          path: |
+            dist/RaQ-Setup.exe
+            dist/VST3
+            dist/RaQ-Linux.tar.gz

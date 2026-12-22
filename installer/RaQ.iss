@@ -1,34 +1,52 @@
-; RaQ by uFx Audio: installs RaQ.vst3 into the shared VST3 folder (C:\Program Files\Common Files\VST3),
-; where every VST3 host looks. Built by the GitHub workflow; by hand:
-;   ISCC /DMyVersion=0.1.0 /DDist=<folder holding RaQ.vst3> installer\RaQ.iss
-
+; RaQ by uFx Audio: the Windows installer (Inno Setup 6), made by .github/workflows/build.yml. All uFx Audio installers work alike:
+;   VST3 plugin   C:\Program Files\Common Files\VST3\uFx Audio
+; Versions from before the uFx Audio folder are removed first, so no plugin is there twice. Presets and settings are kept.
 #ifndef MyVersion
   #define MyVersion "0.1.0"
 #endif
-#ifndef Dist
-  #define Dist "..\dist"
-#endif
+#define MyApp "RaQ"
+#define MyVst3 "RaQ.vst3"
+#define MyExe "RaQ.exe"
 
 [Setup]
 AppId={{D41B0A6E-52C7-4B19-8E35-71F60C9A2B84}
-AppName=RaQ
+AppName={#MyApp}
 AppVersion={#MyVersion}
 AppPublisher=uFx Audio
-DefaultDirName={commoncf64}\VST3
+DefaultDirName={autopf}\uFx Audio\RaQ
 DisableDirPage=yes
-DisableProgramGroupPage=yes
 UsePreviousAppDir=no
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=admin
-OutputBaseFilename=RaQ-{#MyVersion}-Setup
+DisableProgramGroupPage=yes
+SourceDir=..
+OutputDir=installer\Output
+OutputBaseFilename=RaQ-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=RaQ VST3 (uFx Audio)
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+UninstallDisplayName={#MyApp} (uFx Audio)
+Uninstallable=yes
+
+[InstallDelete]
+Type: filesandordirs; Name: "{commoncf64}\VST3\{#MyVst3}"
 
 [Files]
-Source: "{#Dist}\RaQ.vst3\*"; DestDir: "{commoncf64}\VST3\RaQ.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\VST3\{#MyVst3}\*"; DestDir: "{commoncf64}\VST3\uFx Audio\{#MyVst3}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{commoncf64}\VST3\RaQ.vst3"
+[Code]
+// An installed version that lives in another folder (from before the uFx Audio folder) is uninstalled first.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Key, OldDir, Uninstaller: String;
+  Code: Integer;
+begin
+  Result := '';
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + ExpandConstant('{{D41B0A6E-52C7-4B19-8E35-71F60C9A2B84}') + '_is1';
+  if RegQueryStringValue(HKA, Key, 'Inno Setup: App Path', OldDir)
+     and (CompareText(RemoveBackslashUnlessRoot(OldDir), ExpandConstant('{app}')) <> 0)
+     and RegQueryStringValue(HKA, Key, 'UninstallString', Uninstaller) then
+    if not Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('The earlier version could not be uninstalled: ' + SysErrorMessage(Code));
+end;

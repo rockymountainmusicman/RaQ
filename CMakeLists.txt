@@ -29,8 +29,9 @@ juce_add_plugin(RaQ
     COMPANY_NAME "uFx Audio"
     PLUGIN_MANUFACTURER_CODE Ufxa
     PLUGIN_CODE RaQ1
-    FORMATS VST3
+    FORMATS VST3 AU
     PRODUCT_NAME "RaQ"
+    BUNDLE_ID com.ufxaudio.raq
     VST3_CATEGORIES Fx EQ
     COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(RaQ PRIVATE Source/PluginProcessor.cpp Source/PluginEntry.cpp)
