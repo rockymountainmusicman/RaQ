@@ -10,7 +10,7 @@ The names are uFx Audio originals. The units are modelled on the published behav
 frequencies, ranges and curve types), not measured from the hardware, and no manufacturer's names, logos or faceplates
 are used.
 
-![Racks](docs/RaQ-rack-1.png)
+![RaQ](docs/RaQ-presets-1.png)
 
 ## The units
 
@@ -36,8 +36,32 @@ are used.
 - Drag a knob to turn it, double-click to reset. On a pair of knobs, the outer ring is frequency and the inner knob is gain.
 - **IN** bypasses a unit, **DRIVE** adds its colour (0 is perfectly clean), **TRIM** sets its level.
 - **RACKS** loads a starting rack.
-- The white line is the whole rack's response and the coloured lines are the units, drawn from the running filters.
-  For the dual graphics it shows channel A.
+- The **PRESETS** button on each unit's name plate has six presets for that unit, and **Reset this EQ**. A preset changes
+  only its own unit. The menu that picks a unit also says which jobs it is best for.
+
+## The monitor
+
+- The white line is the whole rack's response and the coloured lines are the units, drawn from the running filters, with
+  a dot at each band in use. The peak and dip of the whole rack are written at the top right. When the two channels of a
+  dual graphic differ, a dashed line shows the whole rack for channel B.
+- Behind them is the spectrum going in and coming out (**SPECTRUM** chooses). It runs three transform lengths at once:
+  a long one below about 160 Hz, where two bass notes a semitone apart show as two peaks, and shorter ones above, where
+  things move faster. The lows therefore settle over about a second. It is tilted 1.5 dB per octave about 1 kHz.
+- Point at it to read the frequency, the note, every curve and both levels.
+- The range button sets the scale: 6, 12, 18 or 30 dB.
+
+## How the presets were chosen
+
+`tests/CharacterSweep.cpp` runs a sweep and test tones through each of the twelve units, measures their harmonics, reach
+and bell widths, then fits every unit to 40 common jobs (kick, lead vocal, de-mud, mix bus and so on) and scores how
+close its curve and colour get. Each unit's six presets are jobs it scored well on, shared out so that the units do not
+all do the same thing. The full tables are in `docs/CHARACTER.md`. It measures RaQ's own units, not the hardware, and the
+job targets are written by hand, so treat the presets as starting points. To run it again:
+
+```
+cmake --build build --config Release --target CharacterSweep
+CharacterSweep report.md presets.inc
+```
 
 ## The sound
 

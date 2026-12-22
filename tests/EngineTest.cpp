@@ -39,6 +39,27 @@ int main()
             CHECK (i >= 0 && s.second >= c[(size_t) std::max (0, i)].lo && s.second <= c[(size_t) std::max (0, i)].hi, "preset %s: %s", p.name, s.first);
         }
         std::printf ("%d controls\n", kParamsTotal());
+        // each unit's own presets: real controls, values in range, and a curve that does something sensible
+        std::array<int, kUnits> per {};
+        for (auto& p : unitPresets())
+        {
+            const auto& info = units()[(size_t) p.unit]; ++per[(size_t) p.unit];
+            for (auto& s : p.set)
+            {
+                const int i = findParam (std::string (info.id) + "_" + s.first);
+                CHECK (i >= 0, "%s / %s: no control %s", info.name, p.name, s.first);
+                if (i < 0) continue;
+                const auto& k = c[(size_t) i]; CHECK (s.second >= k.lo && s.second <= k.hi, "%s / %s: %s out of range", info.name, p.name, s.first);
+                if (k.kind == Kind::step || k.kind == Kind::toggle) CHECK (s.second == std::round (s.second), "%s / %s: %s is a switch", info.name, p.name, s.first);
+            }
+            const size_t bandsHere = p.unit == uSnapDual15 ? 15 : p.unit == uSnapDual31 || p.unit == uRoadcase ? 31 : 0;
+            CHECK (p.faders.size() == bandsHere, "%s / %s: %d faders", info.name, p.name, (int) p.faders.size());
+            const auto v = presetValues (p); double top = -200, low = 200;
+            for (int ch = 0; ch < 2; ++ch) for (double f = 25; f < 18000; f *= 1.03) { const double d = Processor::unitDb (p.unit, v.data(), f, 48000, ch); top = std::max (top, d); low = std::min (low, d); }
+            CHECK (top < 13 && top - low > 1, "%s / %s: %.1f to %.1f dB", info.name, p.name, low, top);
+            std::printf ("  %-17s %-27s %6.1f to %5.1f dB\n", info.name, p.name, low, top);
+        }
+        for (int u = 0; u < kUnits; ++u) CHECK (per[(size_t) u] >= 5, "%s has presets", units()[(size_t) u].name);
     }
 
     // every unit, 300 random settings: each band's digital response against its analogue one up to 18 kHz

@@ -20,6 +20,17 @@ int main (int argc, char** argv)
     using namespace raq;
     {
         Processor e; DirectControls c (e); RaqFace f (e, c);
+        // something to look at: pink-ish noise with a few notes, through the rack
+        juce::Random rnd (3); float pink = 0; int t = 0;
+        auto play = [&]
+        {
+            for (int b = 0; b < 120; ++b)
+            {
+                float l[800], r[800];
+                for (int i = 0; i < 800; ++i, ++t) { pink = 0.97f * pink + 0.03f * (rnd.nextFloat() * 2 - 1); const double s = 6.2831853 * t / 48000; l[i] = r[i] = 0.8f * pink + 0.03f * (rnd.nextFloat() * 2 - 1) + 0.1f * (float) (std::sin (110 * s) + 0.5 * std::sin (440 * s) + 0.25 * std::sin (2640 * s)); }
+                e.process (l, r, 800); f.curveMonitor().refreshSpectrum();
+            }
+        };
         // each rack of four shows different units, with something dialled in
         auto put = [&] (std::array<int, 4> us) { for (int s = 0; s < 4; ++s) c.set (pSlot1 + s, 0); for (int s = 0; s < 4; ++s) c.set (pSlot1 + s, (float) us[(size_t) s] + 1); };
         auto set = [&] (const char* id, float v) { const int i = findParam (id); CHECK (i >= 0, id); c.set (i, v); };
@@ -30,9 +41,34 @@ int main (int argc, char** argv)
         for (int i = 0; i < 31; ++i) { const float x = (float) i / 30; c.set (findParam (("snap31_a" + std::to_string (i))), 7 * std::cos (x * 6.0f)); c.set (findParam ("snap31_b" + std::to_string (i)), -5 * std::sin (x * 5.0f)); c.set (findParam ("road31_g" + std::to_string (i)), 6 * std::sin (x * 9.0f)); }
         for (int i = 0; i < 15; ++i) c.set (findParam ("snap15_a" + std::to_string (i)), 6 - (float) (std::abs (i - 7)));
         const std::array<std::array<int, 4>, 3> racks { { { uRidgeline, uMarlow, uBluebell, uSkylark }, { uVoltaic, uHalden, uAtelier, uSnapParam }, { uIvory, uSnapDual31, uSnapDual15, uRoadcase } } };
-        for (size_t r = 0; r < racks.size(); ++r) { put (racks[r]); f.refresh(); shoot (f, dir.getChildFile ("RaQ-rack-" + juce::String ((int) r + 1) + ".png"), 1.6f); }
+        for (size_t r = 0; r < racks.size(); ++r) { put (racks[r]); f.refresh(); play(); shoot (f, dir.getChildFile ("RaQ-rack-" + juce::String ((int) r + 1) + ".png"), 1.6f); }
         for (int i = 0; i < (int) presets().size(); ++i) { f.applyPreset (i); for (int s = 0; s < 4; ++s) { const auto n = (int) std::lround (c.get (pSlot1 + s)); CHECK (n >= 0 && n <= kUnits, "preset slots"); } }
-        f.applyPreset (2); shoot (f, dir.getChildFile ("RaQ-kick.png"), 1.0f);
+        // a preset on each unit: its panel names it
+        for (size_t r = 0; r < racks.size(); ++r)
+        {
+            put (racks[r]);
+            for (int u : racks[r]) for (auto& p : unitPresets()) if (p.unit == u) { const auto v = presetValues (p); for (int i = cDrive; i < (int) v.size(); ++i) c.set (param (u, i), v[(size_t) i]); break; }
+            f.refresh(); play(); shoot (f, dir.getChildFile ("RaQ-presets-" + juce::String ((int) r + 1) + ".png"), 1.6f);
+        }
+        {   // what a frame costs, at twice the size
+            const auto t0 = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 20; ++i) { float l[800] = { 0.1f }, q[800] = { 0.1f }; e.process (l, q, 800); f.curveMonitor().refreshSpectrum(); }
+            const auto t1 = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 10; ++i) f.curveMonitor().createComponentSnapshot (f.curveMonitor().getLocalBounds(), true, 1.0f);
+            const auto t2 = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 5; ++i) f.curveMonitor().refreshCurves();
+            std::printf ("per frame: spectrum %.1f ms, drawing %.1f ms; curves after a move %.1f ms\n", (t1 - t0) / 20, (t2 - t1) / 10, (juce::Time::getMillisecondCounterHiRes() - t2) / 5);
+            play(); play();
+        }
+        // the monitor's crosshair reads what is there: the 440 Hz note stands out of the noise around it
+        CHECK (f.curveMonitor().levelIn (440) > f.curveMonitor().levelIn (600) + 10, "the spectrum finds the note");
+        {   // resolution: two bass notes a semitone apart (E1 and F1) are two peaks, and a note reads its true level
+            Processor q; for (int s = 0; s < 4; ++s) q.set (pSlot1 + s, 0); q.prepare (48000); const Typefaces tf; Monitor m (q, tf);
+            for (int b = 0, k = 0; b < 300; ++b) { float l[480], x[480]; for (int i = 0; i < 480; ++i, ++k) l[i] = x[i] = 0.1f * (float) (std::sin (41.203 * 6.2831853 * k / 48000) + std::sin (43.654 * 6.2831853 * k / 48000) + std::sin (3000 * 6.2831853 * k / 48000)); q.process (l, x, 480); if (b % 3 == 0) m.refreshSpectrum(); }
+            std::printf ("E1 %.1f, between %.1f, F1 %.1f; 3 kHz %.1f dB (true level -20)\n", m.levelIn (41.2), m.levelIn (42.4), m.levelIn (43.7), m.levelIn (3000) - 1.5 * std::log2 (3.0));
+            CHECK (m.levelIn (42.4) < std::min (m.levelIn (41.2), m.levelIn (43.7)) - 3, "E1 and F1 are told apart"); CHECK (std::abs (m.levelIn (3000) - 1.5 * std::log2 (3.0) + 20) < 1, "a note reads its level");
+        }
+        f.applyPreset (2); play();
+        auto& mon = f.curveMonitor(); const auto src = juce::Desktop::getInstance().getMainMouseSource(); const juce::Point<float> at (300, 110);
+        mon.mouseMove (juce::MouseEvent (src, at, {}, 0, 0, 0, 0, 0, &mon, &mon, {}, at, {}, 1, false));
+        shoot (f, dir.getChildFile ("RaQ-kick.png"), 1.6f);
     }
     {   // the plugin itself: a state saved from one opens the same in another
         RaqProcessor a, b; a.params[(size_t) findParam ("halden_hmf")]->setValueNotifyingHost (0.7f); a.params[(size_t) pSlot1]->setValueNotifyingHost (a.params[(size_t) pSlot1]->convertTo0to1 (11)); a.pull();

@@ -560,6 +560,7 @@ public:
                     pi = std::max (pi, std::abs ((float) b[(size_t) i]));
                 }
             }
+            tapIn.push (buf[0].data(), buf[1].data(), m);
             for (int s = 0; s < kSlots; ++s)
                 if (order[(size_t) s] >= 0) unit[(size_t) order[(size_t) s]].process (buf, m, phase, sr);
             for (int ch = 0; ch < 2; ++ch)
@@ -567,9 +568,10 @@ public:
                 {
                     const double t = (double) (phase + i + 1) / kBlock;
                     const double y = buf[(size_t) ch][(size_t) i] * (outFrom + (outG - outFrom) * t) * (gateFrom + (gate - gateFrom) * t);
-                    io[ch][at + i] = (float) y;
+                    io[ch][at + i] = (float) y; buf[(size_t) ch][(size_t) i] = y;
                     po = std::max (po, std::abs ((float) y));
                 }
+            tapOut.push (buf[0].data(), buf[1].data(), m);
             at += m; phase = (phase + m) % kBlock;
         }
         if (pi > inPeak.load()) inPeak = pi;
@@ -578,6 +580,21 @@ public:
 
     // peaks since the last look (the face's meters)
     std::atomic<float> inPeak { 0 }, outPeak { 0 };
+
+    // the last samples in and out of the rack, both channels, for the face's spectrum
+    struct Tap
+    {
+        static constexpr int size = 262144;
+        std::vector<std::atomic<float>> l = std::vector<std::atomic<float>> ((size_t) size), r = std::vector<std::atomic<float>> ((size_t) size);
+        std::atomic<unsigned> at { 0 };
+        void push (const double* a, const double* b, int n)
+        {
+            unsigned w = at.load (std::memory_order_relaxed);
+            for (int i = 0; i < n; ++i, ++w) { l[w % size].store ((float) a[i], std::memory_order_relaxed); r[w % size].store ((float) b[i], std::memory_order_relaxed); }
+            at.store (w, std::memory_order_release);
+        }
+    };
+    Tap tapIn, tapOut;
 
     // The magnitude (dB) of one unit, or of the whole rack, at hz with the current settings: the real filters, so what
     // the face draws is what the signal gets. Any thread but the audio one.
@@ -598,19 +615,29 @@ public:
         return 10 * std::log10 (std::max (m, 1e-18)) + v[cTrim];
     }
     // the same for a whole row of frequencies (the bands are fitted once): adds into db
-    void addCurve (int u, const std::vector<double>& hz, std::vector<double>& db) const
+    void addCurve (int u, const std::vector<double>& hz, std::vector<double>& db, int ch = 0) const
     {
         std::array<float, 80> v {};
         for (int i = 0; i < table().count (u); ++i) v[(size_t) i] = get (param (u, i));
         if (v[cIn] < 0.5f) return;
         const double rate = sr;
-        Protos p; const int n = bands (u, v.data(), 0, p);
+        Protos p; const int n = bands (u, v.data(), ch, p);
         for (auto& d : db) d += v[cTrim];
         for (int i = 0; i < n; ++i) if (p[(size_t) i].hz > 0)
         {
             const auto c = match (p[(size_t) i], rate);
             for (size_t k = 0; k < hz.size(); ++k) db[k] += 10 * std::log10 (std::max (1e-9, c.mag2 (2 * kPi * hz[k] / rate)));
         }
+    }
+    // where a unit's bands sit (Hz), only those doing something
+    std::vector<double> bandCentres (int u) const
+    {
+        std::array<float, 80> v {};
+        for (int i = 0; i < table().count (u); ++i) v[(size_t) i] = get (param (u, i));
+        std::vector<double> c; if (v[cIn] < 0.5f) return c;
+        Protos p; const int n = bands (u, v.data(), 0, p);
+        for (int i = 0; i < n; ++i) if (p[(size_t) i].hz > 0) c.push_back (p[(size_t) i].hz);
+        return c;
     }
     double rackDb (double hz) const
     {
@@ -827,5 +854,99 @@ inline const std::vector<Preset>& presets()
         { "Live feedback hunter", { { "slot1", 6 }, { "slot2", 10 }, { "slot3", 0 }, { "slot4", 0 }, { "road31_lc", 1 }, { "snapp3_mn", 1 }, { "snapp3_mf", 2500 }, { "snapp3_mq", 6 } } },
     };
     return p;
+}
+
+// ---------------------------------------------------------------- presets for one unit
+// Named by the unit's own control ids; a graphic gives its faders in one row (both channels of a dual get the same).
+// They come from tests/CharacterSweep.cpp, which measures the units and matches them to mixing jobs (docs/CHARACTER.md);
+// each unit's list starts with what it is best at. Switches count from 0. Loading one sets every control of that unit except IN, the ones not named here to their defaults.
+struct UnitPreset { int unit; const char* name; std::vector<std::pair<const char*, float>> set; std::vector<float> faders = {}; };
+inline const std::vector<UnitPreset>& unitPresets()
+{
+    static const std::vector<UnitPreset> p {
+        { uMarlow, "Desk glue", { { "drive", 55 }, { "trim", -0.5f }, { "lg", 1.5f }, { "mf", 5 }, { "mg", 0.5f }, { "hg", 1.5f } } },
+        { uMarlow, "Snare, body and crack", { { "drive", 55 }, { "trim", -1.5f }, { "hpf", 1 }, { "lf", 3 }, { "lg", 2 }, { "lpk", 1 }, { "mf", 4 }, { "mg", 3 }, { "hg", 2.5f }, { "hpk", 1 } } },
+        { uMarlow, "Mix bus smile", { { "drive", 20 }, { "trim", -0.5f }, { "lg", 2 }, { "mf", 5 }, { "mg", 0.5f }, { "hg", 2 } } },
+        { uMarlow, "Lead vocal, warm", { { "drive", 20 }, { "trim", -1 }, { "hpf", 1 }, { "lf", 3 }, { "lg", 1 }, { "lpk", 1 }, { "mf", 4 }, { "mg", 2.5f }, { "hg", 2.5f } } },
+        { uMarlow, "Low end trick", { { "drive", 20 }, { "trim", 0.5f }, { "lf", 1 }, { "lg", 3.5f }, { "mf", 1 }, { "mg", -2.5f } } },
+        { uMarlow, "Lead vocal, open and clear", { { "drive", 20 }, { "trim", 0.5f }, { "hpf", 1 }, { "lf", 3 }, { "lg", -3.5f }, { "lpk", 1 }, { "mf", 4 }, { "mg", 2 }, { "hg", 4 } } },
+        { uBluebell, "Dark and vintage", { { "drive", 65 }, { "trim", 0.5f }, { "lf", 5 }, { "lb", 1 }, { "hf", 3 }, { "hb", 0.5f }, { "ha", 5 }, { "haf", 2 } } },
+        { uBluebell, "Bass, round", { { "drive", 25 }, { "lf", 3 }, { "lb", 3.5f }, { "hf", 2 }, { "hb", 0.5f }, { "ha", 3.5f }, { "haf", 1 } } },
+        { uBluebell, "Tube vocal, silky top", { { "drive", 25 }, { "trim", -1 }, { "lf", 6 }, { "lb", 0.5f }, { "la", 0.5f }, { "hb", 3 }, { "bw", 10 } } },
+        { uBluebell, "Strings, warm and wide", { { "drive", 25 }, { "trim", -0.5f }, { "lf", 6 }, { "lb", 3 }, { "la", 3 }, { "hf", 6 }, { "hb", 1.5f } } },
+        { uBluebell, "Mix bus smile", { { "drive", 10 }, { "trim", -0.5f }, { "lf", 3 }, { "lb", 1.5f }, { "hf", 6 }, { "hb", 1.5f }, { "bw", 10 } } },
+        { uBluebell, "Sub lift", { { "drive", 0 }, { "lf", 1 }, { "lb", 5 }, { "la", 1 } } },
+        { uIvory, "Dark and vintage", { { "drive", 65 }, { "trim", 0.5f }, { "lf", 6 }, { "lb", 1 }, { "hf", 3 }, { "hb", 0.5f }, { "ha", 4 }, { "haf", 2 } } },
+        { uIvory, "Desk glue", { { "drive", 25 }, { "trim", -0.5f }, { "lf", 3 }, { "lb", 1.5f }, { "hf", 5 }, { "hb", 1.5f }, { "bw", 10 } } },
+        { uIvory, "Bass, round", { { "drive", 25 }, { "trim", 0.5f }, { "lf", 3 }, { "lb", 4 }, { "ha", 2.5f }, { "haf", 1 } } },
+        { uIvory, "Tube vocal, silky top", { { "drive", 25 }, { "trim", -1 }, { "lf", 6 }, { "lb", 0.5f }, { "hb", 3.5f }, { "bw", 10 } } },
+        { uIvory, "Kick, deep and scooped", { { "drive", 25 }, { "trim", 0.5f }, { "lf", 3 }, { "lb", 8 }, { "la", 5 } } },
+        { uIvory, "Quiet listening", { { "drive", 0 }, { "trim", -1 }, { "lb", 5.5f }, { "la", 1 }, { "hf", 6 }, { "hb", 4 }, { "bw", 8.5f } } },
+        { uSnapDual31, "Telephone", { { "trim", 4 }, { "lc", 1 } }, { -3.5f, -4, -5, -5.5f, -6.5f, -7, -7.5f, -7, -6, -6, -4.5f, -5, -1.5f, 0.5f, 1, 2, 3, 2.5f, 3, 3.5f, 2.5f, 3, -0.5f, -3, -4.5f, -3.5f, -6.5f, -10, -12, -12, -12 } },
+        { uSnapDual31, "Acoustic guitar sparkle", { { "trim", 1 }, { "lc", 1 } }, { 1.5f, -2, -4, -6, -4.5f, -3, -1, -1.5f, -2, -2, -2, -1.5f, -1, -1, -0.5f, -0.5f, -0.5f, 0, -0.5f, 0, 0, 0, 0.5f, 0.5f, 1, 1, 1.5f, 1.5f, 2, 2, 3 } },
+        { uSnapDual31, "Acoustic guitar DI fix", { { "trim", 1 } }, { -3, -2.5f, -2.5f, -2.5f, -2, -1, -0.5f, 0, 0.5f, 1, 0, 0, -1, -1.5f, -1, -1, 0, -1, -1.5f, -2, -2, -3, -2, -1.5f, 0, 0.5f, 1.5f, 1.5f, 2, 2, 2.5f } },
+        { uSnapDual31, "Boxy room", { { "trim", 1 } }, { -1.5f, -1.5f, -1.5f, -1.5f, 0, 1.5f, -0.5f, -2.5f, -1, 0.5f, -0.5f, -2, -3.5f, -1.5f, -0.5f, 0, 0, 0, 0, 0, -0.5f, -0.5f, -1, 0, 0, 0, 0.5f, 0.5f, 1, 0.5f, 1 } },
+        { uSnapDual31, "Boomy hall", { { "trim", 1 } }, { -4, -3, -3, -3.5f, -1.5f, 0, -1.5f, -3.5f, -3, -3, -1, -0.5f, -0.5f, -1.5f, -1, -0.5f, 0, 0, 0, 0.5f, 0, 1, 0.5f, 0.5f, 0.5f, 0, 0.5f, 0, 0.5f, 0.5f, 0 } },
+        { uSnapDual31, "Piano, less mud", {}, { 0.5f, 0, 0.5f, 0, 0.5f, 0, 0.5f, 0, 0, -0.5f, -1.5f, -2.5f, -2, -1.5f, -1, -0.5f, -0.5f, 0, 0, 0.5f, 0.5f, 1, 1, 1, 1, 1, 1, 1, 1.5f, 1, 2 } },
+        { uSnapDual15, "Wedge, before feedback", { { "trim", 1.5f }, { "lc", 1 } }, { -1, -7, -4.5f, -2, -1, -2, -2, 0, 0.5f, 1.5f, -2.5f, 0.5f, -2, 0.5f, -3 } },
+        { uSnapDual15, "PA, warm start", { { "trim", 0.5f } }, { -0.5f, 1.5f, 2.5f, 1.5f, 0, -1.5f, -0.5f, 0, 0, -0.5f, -1.5f, -1.5f, -0.5f, 0.5f, 1 } },
+        { uSnapDual15, "Acoustic guitar DI fix", { { "trim", 1 } }, { -4, -3, -1, 0, 1, 0, -2, -0.5f, -1, -2, -3, -1.5f, 1, 2, 3 } },
+        { uSnapDual15, "Acoustic guitar sparkle", { { "trim", 1 }, { "lc", 1 } }, { 0, -8, -2, -0.5f, -2.5f, -1.5f, -1, 0, -0.5f, 0, 0, 0.5f, 1, 1.5f, 3.5f } },
+        { uSnapDual15, "Piano, less mud", {}, { 0.5f, 0.5f, 0, 0.5f, -0.5f, -3, -1.5f, -0.5f, 0, 0.5f, 1, 1, 1, 1, 2 } },
+        { uSnapDual15, "De-mud", { { "trim", 1 } }, { 0, 0, 0, -0.5f, -0.5f, -3.5f, -2, -0.5f, 0, 0, 0, 0, 0, 0, 0 } },
+        { uRoadcase, "Telephone", { { "trim", 4 }, { "lc", 1 } }, { -3.5f, -4, -5, -5.5f, -6.5f, -7, -7.5f, -7, -6, -6, -4.5f, -5, -1.5f, 0.5f, 1, 2, 3, 2.5f, 3, 3.5f, 2.5f, 3, -0.5f, -3, -4.5f, -3.5f, -6.5f, -10, -12, -12, -12 } },
+        { uRoadcase, "Wedge, before feedback", { { "trim", 1.5f }, { "lc", 1 } }, { 1.5f, -1.5f, -4, -6, -5, -4, -3.5f, -1.5f, -2, -1.5f, -0.5f, -2, -2.5f, -1.5f, -0.5f, 0, 0, 0.5f, 0.5f, 1, -0.5f, -2, -1, 0.5f, -1, -2, -0.5f, 0.5f, -1, -2, -3 } },
+        { uRoadcase, "Boomy hall", { { "trim", 1 } }, { -4, -3, -3, -3.5f, -1.5f, 0, -1.5f, -3.5f, -3, -3, -1, -0.5f, -0.5f, -1.5f, -1, -0.5f, 0, 0, 0, 0.5f, 0, 1, 0.5f, 0.5f, 0.5f, 0, 0.5f, 0, 0.5f, 0.5f, 0 } },
+        { uRoadcase, "PA, warm start", { { "trim", 0.5f } }, { 0, 0, 0.5f, 1.5f, 1.5f, 2, 2, 1, 1, 0, -0.5f, -1, -1, -0.5f, 0, 0, 0, 0, 0, -0.5f, -1, -1.5f, -1.5f, -1.5f, -1, 0, 0, 0, 0.5f, 1, 0.5f } },
+        { uRoadcase, "Boxy room", { { "trim", 1 } }, { -1.5f, -1.5f, -1.5f, -1.5f, 0, 1.5f, -0.5f, -2.5f, -1, 0.5f, -0.5f, -2, -3.5f, -1.5f, -0.5f, 0, 0, 0, 0, 0, -0.5f, -0.5f, -1, 0, 0, 0, 0.5f, 0.5f, 1, 0.5f, 1 } },
+        { uRoadcase, "Podcast voice", { { "drive", 60 }, { "lc", 1 } }, { 1.5f, -1.5f, -4, -6.5f, -4.5f, -3, -2, 0, 2.5f, 1, 0, -1, -2, -1.5f, -1, -1, 0, 0, 0, 1, 1, 2, 2, 1.5f, 0.5f, 0, 0, 0, 0, 0.5f, 0 } },
+        { uRidgeline, "Electric guitar bite", { { "drive", 75 }, { "trim", -1 }, { "lf", 2 }, { "lg", 2 }, { "mf", 5 }, { "mg", 7 }, { "hf", 6 }, { "hg", 7 }, { "fltr", 1 } } },
+        { uRidgeline, "Kick, deep and scooped", { { "drive", 75 }, { "trim", 0.5f }, { "lg", 7 }, { "lsh", 1 }, { "mf", 1 }, { "mg", 3 } } },
+        { uRidgeline, "Heavy guitar, band-limited", { { "drive", 75 }, { "trim", -0.5f }, { "lf", 1 }, { "lg", 0 }, { "lsh", 1 }, { "mg", 6 }, { "hf", 6 }, { "hg", 2 } } },
+        { uRidgeline, "Toms, less box", { { "drive", 30 }, { "trim", -0.5f }, { "lg", 7 }, { "mf", 1 }, { "mg", 2 }, { "hf", 1 }, { "hg", 7 } } },
+        { uRidgeline, "Backing vocals, tucked in", { { "drive", 30 }, { "trim", 1.5f }, { "lg", 0 }, { "lsh", 1 }, { "mf", 5 }, { "mg", 4 }, { "hf", 6 }, { "hg", 8 }, { "hsh", 1 } } },
+        { uRidgeline, "Lead vocal, warm", { { "drive", 30 }, { "trim", -0.5f }, { "lf", 2 }, { "lg", 2 }, { "mf", 5 }, { "mg", 6 }, { "hf", 4 }, { "hg", 9 }, { "hsh", 1 }, { "fltr", 1 } } },
+        { uSkylark, "Vocal air", { { "b160", -1 }, { "b2k5", 0.5f }, { "airf", 3 }, { "airg", 5.5f } } },
+        { uSkylark, "Sub lift", { { "bsub", 6.5f }, { "b40", 1.5f } } },
+        { uSkylark, "Overheads, clean air", { { "trim", 0.5f }, { "bsub", -0.5f }, { "b40", 0.5f }, { "b160", -1.5f }, { "b650", -1.5f }, { "b2k5", 0.5f }, { "airf", 3 }, { "airg", 4.5f } } },
+        { uSkylark, "Mastering polish", { { "bsub", 0.5f }, { "b40", 0.5f }, { "b650", -0.5f }, { "airf", 3 }, { "airg", 2 } } },
+        { uSkylark, "Tame harsh top", { { "trim", 1 }, { "b2k5", -4.5f }, { "airf", 3 }, { "airg", 4 } } },
+        { uSkylark, "Quiet listening", { { "trim", -1 }, { "bsub", 5 }, { "b40", 4 }, { "b160", 1 }, { "b650", -0.5f }, { "b2k5", -0.5f }, { "airf", 2 }, { "airg", 4 } } },
+        { uVoltaic, "Parallel drum dirt", { { "drive", 65 }, { "trim", -0.5f }, { "lg", 1.5f }, { "lmf", 94 }, { "lmg", 4 }, { "hmf", 520 }, { "hmg", -4 }, { "hf", 3800 }, { "hg", 4.5f } } },
+        { uVoltaic, "Bass, growl and definition", { { "drive", 65 }, { "trim", -0.5f }, { "lg", 1.5f }, { "lmf", 280 }, { "lmg", -3 }, { "hmf", 880 }, { "hmg", 3.5f } } },
+        { uVoltaic, "Heavy guitar, band-limited", { { "trim", -0.5f }, { "hpf", 27 }, { "lg", -0.5f }, { "lmf", 32 }, { "lmg", -6 }, { "hmf", 2100 }, { "hmg", 3 }, { "hf", 15000 }, { "hg", -7.5f } } },
+        { uVoltaic, "Strings, warm and wide", { { "lg", 1 }, { "lmf", 180 }, { "lmg", 2 }, { "hmf", 2400 }, { "hmg", -2 }, { "hf", 8600 }, { "hg", 2.5f } } },
+        { uVoltaic, "Synth lead edge", { { "drive", 65 }, { "trim", -0.5f }, { "hpf", 92 }, { "lmf", 90 }, { "lmg", -2.5f }, { "hmf", 2100 }, { "hmg", 3.5f }, { "hf", 3800 }, { "hg", 3 } } },
+        { uVoltaic, "Low end trick", { { "drive", 10 }, { "trim", 1 }, { "lg", 3.5f }, { "lmf", 160 }, { "lmg", -2 }, { "hmf", 460 }, { "hmg", -1.5f } } },
+        { uSnapParam, "Feedback at 2.5 kHz", { { "hf", 2500 }, { "hq", 4.7f }, { "hn", 1 } } },
+        { uSnapParam, "Mains hum, 50 Hz", { { "lf", 50 }, { "lq", 1.5f }, { "ln", 1 } } },
+        { uSnapParam, "Mains hum, 60 Hz", { { "lf", 60 }, { "lq", 1.5f }, { "ln", 1 } } },
+        { uSnapParam, "Vocal, less honk", { { "trim", 1 }, { "lf", 490 }, { "lg", -0.5f }, { "mf", 870 }, { "mg", -4.5f }, { "mq", 1.1f } } },
+        { uSnapParam, "De-mud", { { "trim", 1 }, { "lf", 280 }, { "lg", -2.5f }, { "lq", 0.8f }, { "mf", 290 }, { "mg", -1.5f } } },
+        { uSnapParam, "Vocal air", { { "lf", 160 }, { "lg", -1 }, { "lq", 0.8f }, { "mf", 4300 }, { "mg", 0.5f }, { "mq", 0.6f }, { "hf", 8800 }, { "hg", 5 }, { "hs", 1 } } },
+        { uHalden, "Kick, weight and click", { { "drive", 55 }, { "bf", 58 }, { "bg", 4.5f }, { "bw", 2 }, { "bb", 1 }, { "lmf", 360 }, { "lmg", -5 }, { "lmw", 1.8f }, { "hmf", 3700 }, { "hmg", 3.5f }, { "hmw", 2 } } },
+        { uHalden, "Bass, growl and definition", { { "drive", 100 }, { "trim", -0.5f }, { "bf", 65 }, { "bg", 2 }, { "bw", 2 }, { "bb", 1 }, { "lmf", 250 }, { "lmg", -3 }, { "lmw", 1.5f }, { "hmf", 940 }, { "hmg", 3.5f }, { "hmw", 1.5f } } },
+        { uHalden, "Snare, body and crack", { { "drive", 55 }, { "trim", -1.5f }, { "bg", -14 }, { "lmf", 150 }, { "lmg", 5.5f }, { "lmw", 1.8f }, { "tf", 4800 }, { "tg", 4 }, { "tw", 2 }, { "tb", 1 } } },
+        { uHalden, "Podcast voice", { { "drive", 20 }, { "bf", 180 }, { "bg", -13 }, { "lmf", 120 }, { "lmg", 10 }, { "lmw", 1.5f }, { "hmf", 2800 }, { "hmg", 2.5f }, { "hmw", 1.5f } } },
+        { uHalden, "Drum bus punch", { { "drive", 55 }, { "trim", -0.5f }, { "bf", 62 }, { "bg", 2 }, { "bw", 2 }, { "bb", 1 }, { "lmf", 360 }, { "lmg", -2 }, { "lmw", 1.4f }, { "hmf", 2900 }, { "hmg", 0.5f }, { "hmw", 2 }, { "tf", 6900 }, { "tg", 3.5f } } },
+        { uHalden, "Toms, less box", { { "drive", 20 }, { "trim", -0.5f }, { "bf", 100 }, { "bg", 3.5f }, { "bw", 1.7f }, { "bb", 1 }, { "lmf", 420 }, { "lmg", -5 }, { "lmw", 1.5f }, { "hmf", 4300 }, { "hmg", 3 }, { "hmw", 1.9f }, { "tf", 3000 }, { "tg", 0.5f } } },
+        { uAtelier, "Synth lead edge", { { "drive", 65 }, { "trim", -0.5f }, { "lf", 90 }, { "lg", -12.5f }, { "mf", 1700 }, { "mg", 2.5f }, { "hf", 2100 }, { "hg", 3 }, { "col", 1 } } },
+        { uAtelier, "Electric guitar bite", { { "drive", 25 }, { "trim", -0.5f }, { "lf", 63 }, { "lg", -13 }, { "mf", 340 }, { "mg", -0.5f }, { "hf", 2700 }, { "hg", 3.5f }, { "hbell", 1 }, { "col", 1 } } },
+        { uAtelier, "Kick, weight and click", { { "drive", 25 }, { "lf", 57 }, { "lg", 4.5f }, { "lbell", 1 }, { "mf", 360 }, { "mg", -5 }, { "hf", 3800 }, { "hg", 3.5f }, { "hbell", 1 }, { "col", 1 } } },
+        { uAtelier, "Parallel drum dirt", { { "drive", 65 }, { "trim", -0.5f }, { "lf", 84 }, { "lg", 5 }, { "lbell", 1 }, { "mf", 520 }, { "mg", -4 }, { "hf", 3100 }, { "hg", 4 }, { "col", 1 } } },
+        { uAtelier, "Drum bus punch", { { "drive", 25 }, { "lf", 64 }, { "lg", 2 }, { "lbell", 1 }, { "mf", 360 }, { "mg", -2 }, { "hf", 3500 }, { "hg", 2.5f }, { "col", 1 } } },
+        { uAtelier, "Backing vocals, tucked in", { { "drive", 10 }, { "trim", 1.5f }, { "lf", 86 }, { "lg", -12.5f }, { "mf", 3000 }, { "mg", -3 }, { "hf", 15000 }, { "hg", 2 }, { "hbell", 1 }, { "col", 1 } } },
+    };
+    return p;
+}
+// the preset's value for every control of its unit, in local order (IN is not part of a preset)
+inline std::vector<float> presetValues (const UnitPreset& p)
+{
+    const auto& t = table(); const int f = t.first[(size_t) p.unit], n = t.count (p.unit);
+    std::vector<float> v; for (int i = 0; i < n; ++i) v.push_back (t.c[(size_t) (f + i)].def);
+    for (auto& [id, x] : p.set) if (const int k = findParam (std::string (units()[(size_t) p.unit].id) + "_" + id); k >= 0) v[(size_t) (k - f)] = x;
+    const int m = (int) p.faders.size();
+    if (m > 0) for (int i = 0; i < m; ++i) for (int at = n - m + i; at >= cOwn + 2; at -= m) if (t.c[(size_t) (f + at)].kind == Kind::fader) v[(size_t) at] = p.faders[(size_t) i];
+    return v;
 }
 }

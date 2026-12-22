@@ -14,6 +14,12 @@ add_executable(EngineTest tests/EngineTest.cpp)
 target_include_directories(EngineTest PRIVATE Source)
 add_test(NAME EngineTest COMMAND EngineTest)
 
+# ---- the sweep that chose the unit presets (writes a report; not part of the tests) ----
+find_package(Threads REQUIRED)
+add_executable(CharacterSweep EXCLUDE_FROM_ALL tests/CharacterSweep.cpp)
+target_include_directories(CharacterSweep PRIVATE Source)
+target_link_libraries(CharacterSweep PRIVATE Threads::Threads)
+
 # ---- the VST3 plugin ----
 include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW ON)
