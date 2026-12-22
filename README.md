@@ -1,0 +1,70 @@
+# RaQ by uFx Audio
+
+RaQ is a rack of outboard equalizers in one VST3 plugin: twelve units, each with its own panel, knobs, lettering and
+behaviour, and four slots to run them in, top to bottom.
+
+The same engine (`Source/dsp/RaqEngine.h`) and face (`Source/RaqFace.h`) also run inside The Workshop, so a setting
+sounds the same in both.
+
+The names are uFx Audio originals. The units are modelled on the published behaviour of kinds of hardware EQ (bands,
+frequencies, ranges and curve types), not measured from the hardware, and no manufacturer's names, logos or faceplates
+are used.
+
+![Racks](docs/RaQ-rack-1.png)
+
+## The units
+
+| # | Unit | What it is | In the spirit of |
+|---|------|------------|------------------|
+| 1 | Marlow Inductor | 80 Hz HPF; low shelf/peak 35 to 220 Hz; proportional mid 200 Hz to 6 kHz with Hi Q; high shelf/peak 8k/16k; +/-15 dB | A British class A console EQ |
+| 2 | Bluebell Tube | Low boost and atten together, high boost with bandwidth, high atten; tube colour | A 50s passive program EQ |
+| 3 | Ivory Passive | The same layout, cleaner, with deeper cuts | A budget remake of the same |
+| 4 | Snapline Dual 31 | Two channels of 31 bands, 6 or 12 dB, link | A two-channel third-octave graphic |
+| 5 | Snapline Dual 15 | Two channels of 15 bands, 6 or 12 dB, link | A two-channel constant-Q graphic |
+| 6 | Roadcase 31 | 31 bands, 6 or 12 dB | A live sound graphic |
+| 7 | Ridgeline Step | Three bands of seven frequencies, stepped 2/4/6/9/12 dB, reciprocal, proportional Q; 50 Hz to 15 kHz filter | A US discrete console EQ |
+| 8 | Skylark Air | Sub, 40, 160, 650, 2.5k and an air shelf from 2.5k to 40k | A transparent air-band EQ |
+| 9 | Voltaic Four | Sweepable HPF, 90 Hz shelf, two proportional sweeps, sweepable high shelf | A modern class A EQ |
+| 10 | Snapline Notch | Three parametric bands, each with a 70 dB notch | A clean parametric |
+| 11 | Halden Desk | Four bands, 0.1 to 2 octaves, gentle shelves or bells | A British live console EQ |
+| 12 | Atelier Colour | Three semi-parametric bands and a tube-colour switch | A discrete op-amp EQ |
+
+## Using the rack
+
+- Click a unit's name (or an empty slot) to choose what goes there. The arrows on the left move a unit up or down.
+- Each unit exists once and keeps its settings when it leaves the rack. Picking one that is in another slot swaps the two.
+- Drag a knob to turn it, double-click to reset. On a pair of knobs, the outer ring is frequency and the inner knob is gain.
+- **IN** bypasses a unit, **DRIVE** adds its colour (0 is perfectly clean), **TRIM** sets its level.
+- **RACKS** loads a starting rack.
+- The white line is the whole rack's response and the coloured lines are the units, drawn from the running filters.
+  For the dual graphics it shows channel A.
+
+## The sound
+
+- The bands are fitted to their analogue curves at any sample rate, so a 16 kHz bell or a 40 kHz air shelf keeps its
+  shape at 44.1 kHz. No oversampling, no latency. The engine test measures every band to within 1 dB up to 18 kHz (2 dB
+  for the notch unit's skirts).
+- The colour stages use the uFx anti-aliasing (`Adaa.h`).
+- Switches cross-fade and rack changes dip for a few milliseconds, so nothing clicks.
+
+## Build
+
+You need CMake 3.22 or later and a C++20 compiler (Visual Studio 2022 on Windows). JUCE 8.0.4 is downloaded during
+configure.
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The plugin is built to `build/RaQ_artefacts/Release/VST3/RaQ.vst3`. On Windows, copy it to
+`C:\Program Files\Common Files\VST3`, or run the installer.
+
+## GitHub build and installer
+
+`.github/workflows/build.yml` builds on Windows and Linux on every push and runs the tests. On Windows it also builds
+`RaQ-<version>-Setup.exe` with Inno Setup (`installer/RaQ.iss`), which puts RaQ.vst3 into the shared VST3 folder.
+Download it from the run's **RaQ-Setup** artifact.
+
+The lettering is open fonts, see `FONTS-LICENSE.txt`.
