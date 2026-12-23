@@ -22,7 +22,7 @@ target_link_libraries(CharacterSweep PRIVATE Threads::Threads)
 
 # ---- the VST3 plugin ----
 include(FetchContent)
-FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW ON)
+FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(RaQ
