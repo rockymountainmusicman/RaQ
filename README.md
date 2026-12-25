@@ -1,4 +1,4 @@
-# RaQ by uFx Audio
+# RaQ by Umberfield Audio
 
 RaQ is a rack of outboard equalizers in one VST3 plugin: twelve units, each with its own panel, knobs, lettering and
 behaviour, and four slots to run them in, top to bottom.
@@ -6,7 +6,7 @@ behaviour, and four slots to run them in, top to bottom.
 The same engine (`Source/dsp/RaqEngine.h`) and face (`Source/RaqFace.h`) also run inside The Workshop, so a setting
 sounds the same in both.
 
-The names are uFx Audio originals. The units are modelled on the published behaviour of kinds of hardware EQ (bands,
+The names are Umberfield Audio originals. The units are modelled on the published behaviour of kinds of hardware EQ (bands,
 frequencies, ranges and curve types), not measured from the hardware, and no manufacturer's names, logos or faceplates
 are used.
 
@@ -68,7 +68,7 @@ CharacterSweep report.md presets.inc
 - The bands are fitted to their analogue curves at any sample rate, so a 16 kHz bell or a 40 kHz air shelf keeps its
   shape at 44.1 kHz. No oversampling, no latency. The engine test measures every band to within 1 dB up to 18 kHz (2 dB
   for the notch unit's skirts).
-- The colour stages use the uFx anti-aliasing (`Adaa.h`).
+- The colour stages use the Umberfield anti-aliasing (`Adaa.h`).
 - Switches cross-fade and rack changes dip for a few milliseconds, so nothing clicks.
 
 ## Build
@@ -83,7 +83,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 The plugin is built to `build/RaQ_artefacts/Release/VST3/RaQ.vst3`. On Windows, copy it to
-`C:\Program Files\Common Files\VST3\uFx Audio`, or run the installer.
+`C:\Program Files\Common Files\VST3\Umberfield Audio`, or run the installer.
 
 ## GitHub build and installer
 
@@ -97,10 +97,10 @@ The lettering is open fonts, see `FONTS-LICENSE.txt`.
 
 Every push builds all three on GitHub. Open the run under **Actions** and download from its artifacts:
 
-- **RaQ-Windows** (from *Build*): run `RaQ-Setup.exe`. The VST3 goes to `C:\Program Files\Common Files\VST3\uFx Audio`.
-  A copy from before the uFx Audio folder is removed. The bare VST3 is in the download too.
+- **RaQ-Windows** (from *Build*): run `RaQ-Setup.exe`. The VST3 goes to `C:\Program Files\Common Files\VST3\Umberfield Audio`.
+  A copy from before the Umberfield Audio folder is removed. The bare VST3 is in the download too.
 - **RaQ-Mac** (from *Build Mac*): open `RaQ-Mac.pkg`, for Intel and Apple Silicon, macOS 11 or later. It installs the VST3, the Audio
   Unit (Logic, GarageBand). It is not signed with an Apple developer account, so the first time macOS
   blocks it: open *System Settings > Privacy & Security* and click *Open Anyway*.
-- **RaQ-Linux** (from *Build*): unpack `RaQ-Linux.tar.gz` and run `./install.sh`. The VST3 goes to `~/.vst3/uFx Audio`.
+- **RaQ-Linux** (from *Build*): unpack `RaQ-Linux.tar.gz` and run `./install.sh`. The VST3 goes to `~/.vst3/Umberfield Audio`.
   `./install.sh --uninstall` removes it. Built on Ubuntu 24.04 (needs glibc 2.39 or later).

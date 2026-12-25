@@ -26,7 +26,7 @@ FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(RaQ
-    COMPANY_NAME "uFx Audio"
+    COMPANY_NAME "Umberfield Audio"
     PLUGIN_MANUFACTURER_CODE Ufxa
     PLUGIN_CODE RaQ1
     FORMATS VST3 AU
