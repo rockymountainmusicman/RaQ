@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "RaqFace.h"
+#include "bookends/BookendsStrip.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout RaqProcessor::layout()
 {
@@ -31,7 +32,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RaqProcessor::layout()
 RaqProcessor::RaqProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      state (*this, nullptr, "RaQ", layout())
+      state (*this, nullptr, "RaQ", umberfield::Bookends::with (layout()))
 {
     for (auto& c : raq::table().c) params.push_back (state.getParameter (c.id));
     pull();
@@ -39,6 +40,7 @@ RaqProcessor::RaqProcessor()
 
 void RaqProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&)
 {
+    const auto bookended = bookends.around (b);
     juce::ScopedNoDenormals noDenormals;
     pull();
     const int n = b.getNumSamples();
@@ -60,6 +62,7 @@ void RaqProcessor::getStateInformation (juce::MemoryBlock& dest)
 }
 void RaqProcessor::setStateInformation (const void* data, int size)
 {
+    bookends.off();   // songs from before Bookends open without it
     if (auto x = getXmlFromBinary (data, size)) if (x->hasTagName (state.state.getType())) state.replaceState (juce::ValueTree::fromXml (*x));
 }
 
@@ -98,4 +101,4 @@ struct RaqEditor final : juce::AudioProcessorEditor, private juce::Timer
 };
 }
 
-juce::AudioProcessorEditor* RaqProcessor::createEditor() { return new RaqEditor (*this); }
+juce::AudioProcessorEditor* RaqProcessor::createEditor() { return umberfield::withBookends (new RaqEditor (*this), state); }
